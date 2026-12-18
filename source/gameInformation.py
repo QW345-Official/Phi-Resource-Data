@@ -7,39 +7,42 @@ from io import BytesIO
 from log import init_console_logger
 import logging
 from UnityPy.helpers import TypeTreeHelper
-from UnityPy.exceptions import TypeTreeError
 
-# 关闭 C 加速，获取更清晰的错误定位（可选，但建议在调试时开启）
-# TypeTreeHelper.read_typetree_boost = False
+# 关闭 C 加速，避免底层崩溃并获取更清晰的错误
+TypeTreeHelper.read_typetree_boost = False
 
 DEBUG = False
 
+
 def read_game_information(obj, fallback_nodes, logger):
-    """优先使用对象自带类型树，失败时回退到外部 typetree。"""
-    # 1. 尝试使用对象自带的类型树
-    if obj.serialized_type and obj.serialized_type.node:
-        try:
-            logger.info("GameInformation: 使用对象自带类型树读取")
-            return obj.read_typetree(check_read=True)
-        except Exception as e:
-            logger.warning(f"自带类型树读取失败，将回退到外部 typetree: {e}")
+    """尝试多种方式读取 GameInformation，返回解析后的 dict。"""
+    errors = []
 
-    # 2. 回退到外部 typetree.json
-    if fallback_nodes is None:
-        raise TypeTreeError("GameInformation 缺少类型树，且 typetree.json 中无对应定义")
-
+    # 方式 1：尝试使用对象自带类型树（不检查 .node 属性，直接尝试）
     try:
-        logger.info("GameInformation: 使用外部 typetree 读取")
-        return obj.read_typetree(fallback_nodes, check_read=True)
+        logger.info("GameInformation: 尝试使用对象自带类型树")
+        return obj.read_typetree(check_read=True)
     except Exception as e:
-        # 读取失败时给出诊断信息
-        raw_len = len(obj.get_raw_data()) if hasattr(obj, "get_raw_data") else "unknown"
-        logger.error(
-            f"GameInformation 解析失败。对象 raw 数据长度: {raw_len}，"
-            f"外部 typetree 节点数: {len(fallback_nodes) if isinstance(fallback_nodes, list) else 'N/A'}。"
-            f"错误: {e}"
-        )
-        raise
+        errors.append(f"自带类型树: {e}")
+        logger.warning(f"自带类型树读取失败: {e}")
+
+    # 方式 2：回退到外部 typetree.json
+    if fallback_nodes is not None:
+        try:
+            logger.info("GameInformation: 回退到外部 typetree.json")
+            return obj.read_typetree(fallback_nodes, check_read=True)
+        except Exception as e:
+            errors.append(f"外部 typetree: {e}")
+            logger.warning(f"外部 typetree 读取失败: {e}")
+
+    # 方式 3：不检查多余字节，仅读取能读的部分（最后手段）
+    try:
+        logger.info("GameInformation: 尝试 check_read=False 宽松读取")
+        return obj.read_typetree(fallback_nodes, check_read=False)
+    except Exception as e:
+        errors.append(f"宽松读取: {e}")
+
+    raise RuntimeError(f"所有读取方式均失败: {'; '.join(errors)}")
 
 
 def run(path, logger):
@@ -83,7 +86,6 @@ def run(path, logger):
     if not game_info_candidates:
         raise RuntimeError("未找到任何 GameInformation 对象")
 
-    # 如果存在多个候选对象，逐一尝试，记录诊断信息
     last_error = None
     for idx, obj in enumerate(game_info_candidates):
         try:
@@ -97,7 +99,7 @@ def run(path, logger):
     if GameInformation is None:
         raise RuntimeError(f"所有 GameInformation 候选对象均解析失败，最后一个错误: {last_error}")
 
-    # 以下为原有数据处理逻辑，保持不变
+    # 以下原有数据处理逻辑保持不变
     difficulty = []
     table = []
     for key, songs in GameInformation["song"].items():
