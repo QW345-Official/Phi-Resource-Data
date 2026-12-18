@@ -17,13 +17,13 @@ from zipfile import ZipFile
 from log import init_console_logger
 import logging
 
-# ---- 关键修复 1：关闭 UnityPy C 类型树读取器，避免无警告崩溃 ----
+# ---- 关闭 UnityPy C 类型树读取器，避免无警告崩溃 ----
 from UnityPy.helpers import TypeTreeHelper
 if hasattr(TypeTreeHelper, "read_typetree_boost"):
     TypeTreeHelper.read_typetree_boost = False
 else:
     TypeTreeHelper.read_typetree_c = False
-# ----------------------------------------------------------------
+# ----------------------------------------------------
 
 
 class ByteReader:
@@ -57,68 +57,71 @@ def io():
 
 
 def save_image(path, image):
-    bytesIO = BytesIO()
-    image.save(bytesIO, "png")
-    queue_in.put((path, bytesIO))
+    try:
+        bytesIO = BytesIO()
+        image.save(bytesIO, "png")
+        queue_in.put((path, bytesIO))
+    except Exception as e:
+        logging.warning(f"save_image 失败 {path}: {e}")
 
 
 def save_music(path, music: AudioClip):
-    fsb = FSB5(music.m_AudioData)
-    rebuilt_sample = fsb.rebuild_sample(fsb.samples[0])
-    queue_in.put((path, rebuilt_sample))
+    try:
+        fsb = FSB5(music.m_AudioData)
+        rebuilt_sample = fsb.rebuild_sample(fsb.samples[0])
+        queue_in.put((path, rebuilt_sample))
+    except Exception as e:
+        logging.warning(f"save_music 失败 {path}: {e}")
 
 
 classes = ClassIDType.TextAsset, ClassIDType.Sprite, ClassIDType.AudioClip
 
 
 def save(key, entry, pool, logger):
-    # ---- 关键修复 2：单个资源解析失败时跳过，不中断整个脚本 ----
     try:
         obj = entry.get_filtered_objects(classes)
         obj = next(obj).read()
-    except Exception as e:
-        logger.warning(f"跳过无法解析的资源 {key}: {e}")
-        return
-    # ------------------------------------------------------------
 
-    chapter9_ending_chart_id = "WhatdoyouwantmorethanaHappyending.Apo11oHALOprogramft安月名莉子大瀬良あい"
-    if config["avatar"] and key[:7] == "avatar.":
-        key = key[7:]
-        bytesIO = BytesIO()
-        obj.image.save(bytesIO, "png")
-        queue_in.put(("avatar/%s.png" % key, bytesIO))
-    elif config["chart"] and key[-14:-7] == "/Chart_" and key[-5:] == ".json":
-        logger.info(key)
-        p = "chart/" + key[:-14]
-        if not os.path.exists(p):
-            os.mkdir(p)
-        queue_in.put(("chart/%s/%s.json" % (key[:-14], key[-7:-5]), obj.script))
-    elif config["illustrationBlur"] and key[-23:-3] == ".0/IllustrationBlur.":
-        key = key[:-23]
-        bytesIO = BytesIO()
-        obj.image.save(bytesIO, "png")
-        queue_in.put(("illustrationBlur/%s.png" % key, bytesIO))
-    elif config["illustrationLowRes"] and key[-25:-3] == ".0/IllustrationLowRes.":
-        key = key[:-25]
-        pool.submit(save_image, "illustrationLowRes/%s.png" % key, obj.image)
-    elif config["illustration"] and key[-19:-3] == ".0/Illustration.":
-        key = key[:-19]
-        pool.submit(save_image, "illustration/%s.png" % key, obj.image)
-    elif config["music"] and key[-12:] == ".0/music.wav":
-        key = key[:-12]
-        pool.submit(save_music, "music/%s.ogg" % key, obj)
-    ## 第九章谢幕曲四难度差分曲绘
-    elif key.startswith("%s.0/Illustration" % chapter9_ending_chart_id):
-        level_id = key[-7:-4]  # _EZ/_HD/_IN/_AT
-        if level_id[0] == "_":
-            if config["illustrationBlur"] and key[-26:-7] == ".0/IllustrationBlur":
-                bytesIO = BytesIO()
-                obj.image.save(bytesIO, "png")
-                queue_in.put(("illustrationBlur/%s%s.png" % (chapter9_ending_chart_id, level_id), bytesIO))
-            elif config["illustrationLowRes"] and key[-28:-7] == ".0/IllustrationLowRes":
-                pool.submit(save_image, "illustrationLowRes/%s%s.png" % (chapter9_ending_chart_id, level_id), obj.image)
-            elif config["illustration"] and key[-22:-7] == ".0/Illustration":
-                pool.submit(save_image, "illustration/%s%s.png" % (chapter9_ending_chart_id, level_id), obj.image)
+        chapter9_ending_chart_id = "WhatdoyouwantmorethanaHappyending.Apo11oHALOprogramft安月名莉子大瀬良あい"
+        if config["avatar"] and key[:7] == "avatar.":
+            key = key[7:]
+            bytesIO = BytesIO()
+            obj.image.save(bytesIO, "png")
+            queue_in.put(("avatar/%s.png" % key, bytesIO))
+        elif config["chart"] and key[-14:-7] == "/Chart_" and key[-5:] == ".json":
+            logger.info(key)
+            p = "chart/" + key[:-14]
+            if not os.path.exists(p):
+                os.mkdir(p)
+            queue_in.put(("chart/%s/%s.json" % (key[:-14], key[-7:-5]), obj.script))
+        elif config["illustrationBlur"] and key[-23:-3] == ".0/IllustrationBlur.":
+            key = key[:-23]
+            bytesIO = BytesIO()
+            obj.image.save(bytesIO, "png")
+            queue_in.put(("illustrationBlur/%s.png" % key, bytesIO))
+        elif config["illustrationLowRes"] and key[-25:-3] == ".0/IllustrationLowRes.":
+            key = key[:-25]
+            pool.submit(save_image, "illustrationLowRes/%s.png" % key, obj.image)
+        elif config["illustration"] and key[-19:-3] == ".0/Illustration.":
+            key = key[:-19]
+            pool.submit(save_image, "illustration/%s.png" % key, obj.image)
+        elif config["music"] and key[-12:] == ".0/music.wav":
+            key = key[:-12]
+            pool.submit(save_music, "music/%s.ogg" % key, obj)
+        ## 第九章谢幕曲四难度差分曲绘
+        elif key.startswith("%s.0/Illustration" % chapter9_ending_chart_id):
+            level_id = key[-7:-4]  # _EZ/_HD/_IN/_AT
+            if level_id[0] == "_":
+                if config["illustrationBlur"] and key[-26:-7] == ".0/IllustrationBlur":
+                    bytesIO = BytesIO()
+                    obj.image.save(bytesIO, "png")
+                    queue_in.put(("illustrationBlur/%s%s.png" % (chapter9_ending_chart_id, level_id), bytesIO))
+                elif config["illustrationLowRes"] and key[-28:-7] == ".0/IllustrationLowRes":
+                    pool.submit(save_image, "illustrationLowRes/%s%s.png" % (chapter9_ending_chart_id, level_id), obj.image)
+                elif config["illustration"] and key[-22:-7] == ".0/Illustration":
+                    pool.submit(save_image, "illustration/%s%s.png" % (chapter9_ending_chart_id, level_id), obj.image)
+    except Exception as e:
+        logger.warning(f"跳过无法处理的资源 {key}: {e}")
 
 
 def run(path, logger):
@@ -185,10 +188,14 @@ def run(path, logger):
         if update["main_story"] == 0 and update["other_song"] == 0 and update["side_story"] == 0:
             with ZipFile(path) as apk:
                 for key, entry in table:
-                    env = Environment()
-                    env.load_file(BytesIO(apk.read("assets/aa/Android/%s" % entry)), name=key)
-                    for i_key, i_entry in env.files.items():
-                        save(i_key, i_entry, pool, logger)
+                    try:
+                        env = Environment()
+                        env.load_file(BytesIO(apk.read("assets/aa/Android/%s" % entry)), name=key)
+                        for i_key, i_entry in env.files.items():
+                            save(i_key, i_entry, pool, logger)
+                    except Exception as e:
+                        logger.warning(f"跳过无法加载的 bundle {key}: {e}")
+                        continue
         else:
             l = []
             with open("info/difficulty.tsv", encoding="utf8") as f:
@@ -205,13 +212,17 @@ def run(path, logger):
             env = Environment()
             with ZipFile(path) as apk:
                 for key, entry in table:
-                    if key[:7] == "avatar.":
-                        env.load_file(BytesIO(apk.read("assets/aa/Android/%s" % entry)), name=key)
-                        continue
-                    for song_id in l:
-                        if key.startswith("%s.0/" % song_id):
+                    try:
+                        if key[:7] == "avatar.":
                             env.load_file(BytesIO(apk.read("assets/aa/Android/%s" % entry)), name=key)
-                            break
+                            continue
+                        for song_id in l:
+                            if key.startswith("%s.0/" % song_id):
+                                env.load_file(BytesIO(apk.read("assets/aa/Android/%s" % entry)), name=key)
+                                break
+                    except Exception as e:
+                        logger.warning(f"跳过无法加载的 bundle {key}: {e}")
+                        continue
             for i_key, i_entry in env.files.items():
                 save(i_key, i_entry, pool, logger)
     queue_in.put(None)
