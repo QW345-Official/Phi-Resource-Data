@@ -17,13 +17,13 @@ from zipfile import ZipFile
 from log import init_console_logger
 import logging
 
-# ---- 关键修复：关闭 UnityPy C 类型树读取器，避免无警告崩溃 ----
+# ---- 关键修复 1：关闭 UnityPy C 类型树读取器，避免无警告崩溃 ----
 from UnityPy.helpers import TypeTreeHelper
 if hasattr(TypeTreeHelper, "read_typetree_boost"):
     TypeTreeHelper.read_typetree_boost = False
 else:
     TypeTreeHelper.read_typetree_c = False
-# ----------------------------------------------------------
+# ----------------------------------------------------------------
 
 
 class ByteReader:
@@ -72,8 +72,15 @@ classes = ClassIDType.TextAsset, ClassIDType.Sprite, ClassIDType.AudioClip
 
 
 def save(key, entry, pool, logger):
-    obj = entry.get_filtered_objects(classes)
-    obj = next(obj).read()
+    # ---- 关键修复 2：单个资源解析失败时跳过，不中断整个脚本 ----
+    try:
+        obj = entry.get_filtered_objects(classes)
+        obj = next(obj).read()
+    except Exception as e:
+        logger.warning(f"跳过无法解析的资源 {key}: {e}")
+        return
+    # ------------------------------------------------------------
+
     chapter9_ending_chart_id = "WhatdoyouwantmorethanaHappyending.Apo11oHALOprogramft安月名莉子大瀬良あい"
     if config["avatar"] and key[:7] == "avatar.":
         key = key[7:]
