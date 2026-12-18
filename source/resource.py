@@ -17,6 +17,13 @@ from zipfile import ZipFile
 from log import init_console_logger
 import logging
 
+# ---- 关键修复：关闭 UnityPy C 类型树读取器，避免无警告崩溃 ----
+from UnityPy.helpers import TypeTreeHelper
+if hasattr(TypeTreeHelper, "read_typetree_boost"):
+    TypeTreeHelper.read_typetree_boost = False
+else:
+    TypeTreeHelper.read_typetree_c = False
+# ----------------------------------------------------------
 
 
 class ByteReader:
@@ -93,7 +100,6 @@ def save(key, entry, pool, logger):
     elif config["music"] and key[-12:] == ".0/music.wav":
         key = key[:-12]
         pool.submit(save_music, "music/%s.ogg" % key, obj)
-        # save_music(f"music/{key}.wav", obj)
     ## 第九章谢幕曲四难度差分曲绘
     elif key.startswith("%s.0/Illustration" % chapter9_ending_chart_id):
         level_id = key[-7:-4]  # _EZ/_HD/_IN/_AT
@@ -157,7 +163,7 @@ def run(path, logger):
 
     if config["avatar"]:
         avatar = {}
-        with open("info/tmp.tsv",encoding="utf8") as f:
+        with open("info/tmp.tsv", encoding="utf8") as f:
             line = f.readline()[:-1]
             while line:
                 l = line.split("\t")
@@ -209,7 +215,7 @@ def run(path, logger):
 if __name__ == "__main__":
     if len(sys.argv) == 1 and os.path.isdir("/data/"):
         import subprocess
-        r = subprocess.run("pm path com.PigeonGames.Phigros",stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,shell=True)
+        r = subprocess.run("pm path com.PigeonGames.Phigros", stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, shell=True)
         file_path = r.stdout[8:-1].decode()
     else:
         file_path = sys.argv[1]
