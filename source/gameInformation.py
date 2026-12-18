@@ -6,8 +6,41 @@ import zipfile
 from io import BytesIO
 from log import init_console_logger
 import logging
+from UnityPy.helpers import TypeTreeHelper
+from UnityPy.exceptions import TypeTreeError
+
+# 关闭 C 加速，获取更清晰的错误定位（可选，但建议在调试时开启）
+# TypeTreeHelper.read_typetree_boost = False
 
 DEBUG = False
+
+def read_game_information(obj, fallback_nodes, logger):
+    """优先使用对象自带类型树，失败时回退到外部 typetree。"""
+    # 1. 尝试使用对象自带的类型树
+    if obj.serialized_type and obj.serialized_type.node:
+        try:
+            logger.info("GameInformation: 使用对象自带类型树读取")
+            return obj.read_typetree(check_read=True)
+        except Exception as e:
+            logger.warning(f"自带类型树读取失败，将回退到外部 typetree: {e}")
+
+    # 2. 回退到外部 typetree.json
+    if fallback_nodes is None:
+        raise TypeTreeError("GameInformation 缺少类型树，且 typetree.json 中无对应定义")
+
+    try:
+        logger.info("GameInformation: 使用外部 typetree 读取")
+        return obj.read_typetree(fallback_nodes, check_read=True)
+    except Exception as e:
+        # 读取失败时给出诊断信息
+        raw_len = len(obj.get_raw_data()) if hasattr(obj, "get_raw_data") else "unknown"
+        logger.error(
+            f"GameInformation 解析失败。对象 raw 数据长度: {raw_len}，"
+            f"外部 typetree 节点数: {len(fallback_nodes) if isinstance(fallback_nodes, list) else 'N/A'}。"
+            f"错误: {e}"
+        )
+        raise
+
 
 def run(path, logger):
     Tips = None
@@ -15,6 +48,7 @@ def run(path, logger):
     Collections = None
     with open("typetree.json") as f:
         typetree = json.load(f)
+
     env = Environment()
     with zipfile.ZipFile(path) as apk:
         if "assets/bin/Data/data.unity3d" in apk.NameToInfo:
@@ -25,6 +59,8 @@ def run(path, logger):
                 env.load_file(BytesIO(f.read()), name="assets/bin/Data/globalgamemanagers.assets")
             with apk.open("assets/bin/Data/level0") as f:
                 env.load_file(BytesIO(f.read()))
+
+    game_info_candidates = []
     for obj in env.objects:
         if obj.type.name != "MonoBehaviour":
             continue
@@ -35,15 +71,33 @@ def run(path, logger):
                 continue
             script_name = script.read().name
         except Exception:
-            continue   # Skip when fail
+            continue
 
         if script_name == "GameInformation":
-            GameInformation = obj.read_typetree(typetree["GameInformation"])
+            game_info_candidates.append(obj)
         elif script_name == "GetCollectionControl":
             Collections = obj.read_typetree(typetree["GetCollectionControl"], True)
         elif script_name == "TipsProvider":
             Tips = obj.read_typetree(typetree["TipsProvider"], True)
 
+    if not game_info_candidates:
+        raise RuntimeError("未找到任何 GameInformation 对象")
+
+    # 如果存在多个候选对象，逐一尝试，记录诊断信息
+    last_error = None
+    for idx, obj in enumerate(game_info_candidates):
+        try:
+            GameInformation = read_game_information(obj, typetree.get("GameInformation"), logger)
+            logger.info(f"成功读取 GameInformation（候选 {idx + 1}/{len(game_info_candidates)}）")
+            break
+        except Exception as e:
+            last_error = e
+            logger.warning(f"候选 {idx + 1} 读取失败: {e}")
+
+    if GameInformation is None:
+        raise RuntimeError(f"所有 GameInformation 候选对象均解析失败，最后一个错误: {last_error}")
+
+    # 以下为原有数据处理逻辑，保持不变
     difficulty = []
     table = []
     for key, songs in GameInformation["song"].items():
@@ -58,7 +112,7 @@ def run(path, logger):
             for i in range(len(song["difficulty"])):
                 song["difficulty"][i] = str(round(song["difficulty"][i], 1))
             song["songsId"] = song["songsId"][:-2]
-            difficulty.append([song["songsId"]]+song["difficulty"])
+            difficulty.append([song["songsId"]] + song["difficulty"])
             table.append((song["songsId"], song["songsName"], song["composer"], song["illustrator"], *song["charter"]))
 
     logger.info(difficulty)
@@ -119,7 +173,7 @@ def run(path, logger):
 if __name__ == "__main__":
     if len(sys.argv) == 1 and os.path.isdir("/data/"):
         import subprocess
-        r = subprocess.run("pm path com.PigeonGames.Phigros",stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,shell=True)
+        r = subprocess.run("pm path com.PigeonGames.Phigros", stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, shell=True)
         file_path = r.stdout[8:-1].decode()
     else:
         file_path = sys.argv[1]
