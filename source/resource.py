@@ -78,9 +78,11 @@ classes = ClassIDType.TextAsset, ClassIDType.Sprite, ClassIDType.AudioClip
 
 
 def save(key, entry, pool, logger):
+    logger.info(f"[ENTER] {key} | boost={getattr(TypeTreeHelper, 'read_typetree_boost', 'N/A')} c={getattr(TypeTreeHelper, 'read_typetree_c', 'N/A')}")
     try:
         obj = entry.get_filtered_objects(classes)
         obj = next(obj).read()
+        logger.info(f"[READ OK] {key}")
 
         chapter9_ending_chart_id = "WhatdoyouwantmorethanaHappyending.Apo11oHALOprogramft安月名莉子大瀬良あい"
         if config["avatar"] and key[:7] == "avatar.":
@@ -121,7 +123,7 @@ def save(key, entry, pool, logger):
                 elif config["illustration"] and key[-22:-7] == ".0/Illustration":
                     pool.submit(save_image, "illustration/%s%s.png" % (chapter9_ending_chart_id, level_id), obj.image)
     except Exception as e:
-        logger.warning(f"跳过无法处理的资源 {key}: {e}")
+        logger.warning(f"[SKIP] {key}: {e}")
 
 
 def run(path, logger):
@@ -189,12 +191,13 @@ def run(path, logger):
             with ZipFile(path) as apk:
                 for key, entry in table:
                     try:
+                        logger.info(f"[LOAD] {key} -> {entry}")
                         env = Environment()
                         env.load_file(BytesIO(apk.read("assets/aa/Android/%s" % entry)), name=key)
                         for i_key, i_entry in env.files.items():
                             save(i_key, i_entry, pool, logger)
                     except Exception as e:
-                        logger.warning(f"跳过无法加载的 bundle {key}: {e}")
+                        logger.warning(f"[SKIP LOAD] {key}: {e}")
                         continue
         else:
             l = []
@@ -214,14 +217,16 @@ def run(path, logger):
                 for key, entry in table:
                     try:
                         if key[:7] == "avatar.":
+                            logger.info(f"[LOAD] {key} -> {entry}")
                             env.load_file(BytesIO(apk.read("assets/aa/Android/%s" % entry)), name=key)
                             continue
                         for song_id in l:
                             if key.startswith("%s.0/" % song_id):
+                                logger.info(f"[LOAD] {key} -> {entry}")
                                 env.load_file(BytesIO(apk.read("assets/aa/Android/%s" % entry)), name=key)
                                 break
                     except Exception as e:
-                        logger.warning(f"跳过无法加载的 bundle {key}: {e}")
+                        logger.warning(f"[SKIP LOAD] {key}: {e}")
                         continue
             for i_key, i_entry in env.files.items():
                 save(i_key, i_entry, pool, logger)
