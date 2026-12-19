@@ -127,6 +127,7 @@ def save(key, entry, pool, logger):
 
 
 def run(path, logger):
+    logger.info(f"boost={getattr(TypeTreeHelper, 'read_typetree_boost', 'MISSING')}, c={getattr(TypeTreeHelper, 'read_typetree_c', 'MISSING')}")
     with ZipFile(path) as apk:
         with apk.open("assets/aa/catalog.json") as f:
             data = json.load(f)
