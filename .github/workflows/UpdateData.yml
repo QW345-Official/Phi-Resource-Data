@@ -2,9 +2,7 @@ name: Update Resources
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '5 * * * *'
-  
+
 permissions:
   contents: write
 
